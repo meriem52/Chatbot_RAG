@@ -1,0 +1,11 @@
+{
+  "top_k": 10,
+  "use_bm25": true,
+  "use_dense": true,
+  "use_rrf": true,
+  "rrf_k": 60,
+  "use_reranker": false,
+  "min_relevance_score": 0.0,
+  "max_chunks": 20,
+  "max_context_tokens": 8000
+}

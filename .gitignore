@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.pyc
+output/
+test1.pdf
+storage/
+scripts/
+tests/
+# data/ is ignored except the evaluation set and results (deliverable)
+data/*
+!data/eval/
+.env
+
+images/
+test_chunking.py
+
+test/
+qasper_test/
+
+*.egg-info/

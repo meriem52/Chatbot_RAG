@@ -1,0 +1,102 @@
+[
+  {
+    "id": "ts23501_q01",
+    "query": "What is the role of the AMF in the 5G System architecture?",
+    "specification": "TS 23.501"
+  },
+  {
+    "id": "ts23501_q02",
+    "query": "What are the main functions of the SMF in the 5G core network?",
+    "specification": "TS 23.501"
+  },
+  {
+    "id": "ts23501_q03",
+    "query": "What is the role of the UPF in the 5G System?",
+    "specification": "TS 23.501"
+  },
+  {
+    "id": "ts23501_q04",
+    "query": "What is Network Slicing in 5G and how is it identified?",
+    "specification": "TS 23.501"
+  },
+  {
+    "id": "ts23501_q05",
+    "query": "What is the role of the NRF in the 5G service-based architecture?",
+    "specification": "TS 23.501"
+  },
+  {
+    "id": "ts23501_q06",
+    "query": "What are the main characteristics of the 5G QoS model and QoS Flow?",
+    "specification": "TS 23.501"
+  },
+  {
+    "id": "ts23501_q07",
+    "query": "What is a PDU Session and what are its types in the 5G System?",
+    "specification": "TS 23.501"
+  },
+  {
+    "id": "ts23501_q08",
+    "query": "What is the architecture of the 5G System for non-3GPP access?",
+    "specification": "TS 23.501"
+  },
+  {
+    "id": "ts23501_q09",
+    "query": "What is the role of the PCF in the 5G policy control framework?",
+    "specification": "TS 23.501"
+  },
+  {
+    "id": "ts23501_q10",
+    "query": "How does the 5G System support mobility and session continuity?",
+    "specification": "TS 23.501"
+  },
+  {
+    "id": "ts24501_q01",
+    "query": "What does cause #9 mean in 5GMM?",
+    "specification": "TS 24.501"
+  },
+  {
+    "id": "ts24501_q02",
+    "query": "What are the 5GMM main states of the UE in the 5G System?",
+    "specification": "TS 24.501"
+  },
+  {
+    "id": "ts24501_q03",
+    "query": "What are the 5GMM messages exchanged during the initial registration procedure?",
+    "specification": "TS 24.501"
+  },
+  {
+    "id": "ts24501_q04",
+    "query": "What are the main timers defined in the 5GMM protocol?",
+    "specification": "TS 24.501"
+  },
+  {
+    "id": "ts24501_q05",
+    "query": "What is the purpose of the 5GMM Service Request procedure?",
+    "specification": "TS 24.501"
+  },
+  {
+    "id": "ts24501_q06",
+    "query": "What are the 5GSM messages exchanged during a PDU Session Establishment procedure?",
+    "specification": "TS 24.501"
+  },
+  {
+    "id": "ts24501_q07",
+    "query": "What is the 5G-GUTI and how is it structured?",
+    "specification": "TS 24.501"
+  },
+  {
+    "id": "ts24501_q08",
+    "query": "What is the purpose of the 5GMM Deregistration procedure?",
+    "specification": "TS 24.501"
+  },
+  {
+    "id": "ts24501_q09",
+    "query": "How is the authentication procedure carried out in the 5GMM protocol?",
+    "specification": "TS 24.501"
+  },
+  {
+    "id": "ts24501_q10",
+    "query": "What is the 5GSM cause value #26 and when is it used?",
+    "specification": "TS 24.501"
+  }
+]
