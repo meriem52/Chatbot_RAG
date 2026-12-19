@@ -20,6 +20,7 @@
   - [5. Génération](#5-génération)
 - [Utilisation rapide (CLI)](#-utilisation-rapide-cli)
 - [Évaluation](#-évaluation)
+- [Green IT : impact environnemental](#-green-it--impact-environnemental)
 - [Format des données](#-format-des-données)
 - [Modules principaux](#-modules-principaux)
 - [Dépannage](#-dépannage)
@@ -37,6 +38,7 @@
 4. **Retrouve** les passages pertinents par **recherche hybride** (BM25 + dense, fusion RRF, reranking Cross-Encoder optionnel).
 5. **Génère** une réponse fondée **uniquement** sur le contexte retrouvé, avec **citations vérifiées** `[S#]` → `(Source : TS 23.501, p. 42, § 5.21.2.3)`.
 6. **Évalue** la qualité du retrieval (Hit@K, Precision@K, MRR) et du QA (traces JSON complètes).
+7. **Mesure l'impact environnemental** de chaque appel LLM (énergie, CO2, eau) avec **EcoLogits** pour les API et par mesure de puissance pour le LLM local.
 
 Le système gère plusieurs spécifications simultanément, avec **routage automatique** par numéro (`23.501`, `TS 23.501`, `3GPP TS 24.501`…) et **planification** des questions composites ou comparatives en sous-questions.
 
@@ -93,6 +95,7 @@ chatbot_rag/
 │   │   ├── index_chunks_runner.py        # Indexation Qdrant + BM25
 │   │   ├── eval_qa_runner.py             # Évaluation QA
 │   │   ├── eval_retrieval_runner.py      # Évaluation retrieval
+│   │   ├── green_it_report.py            # Analyse Green IT (API vs local, top-k)
 │   │   └── services/
 │   │       ├── hybrid_retriever.py       # BM25 + Dense + RRF + rerank
 │   │       ├── rrf_fusion.py             # Reciprocal Rank Fusion
@@ -129,6 +132,8 @@ chatbot_rag/
 │       │   ├── api.py                    # Appel Gemini (retry/parse)
 │       │   ├── gemini_client.py
 │       │   └── gemini_prompts.py         # Prompts d'extraction tableaux
+│       ├── green/
+│       │   └── impacts.py                # Énergie / CO2 / eau (EcoLogits + mesure locale)
 │       ├── llm/
 │       │   ├── api_llm.py                # LLM via API (Gemini, Groq, OpenAI...)
 │       │   ├── factory.py                # Choix API / Ollama
@@ -208,6 +213,11 @@ GEMINI_API_KEY=votre_cle_api           # sert aussi à l'extraction des tableaux
 PAPERLENS_TEMPERATURE=0.0
 PAPERLENS_LLM_MAX_TOKENS=2048
 PAPERLENS_LLM_API_MAX_RETRIES=5        # quotas gratuits : réessaie après une erreur 429
+
+# --- Green IT (voir la section dédiée) ---
+PAPERLENS_GREEN_ENABLED=true           # énergie / CO2 / eau de chaque appel LLM
+PAPERLENS_GREEN_LOCAL_ZONE=FRA         # mix électrique de la machine (FRA, TUN, WOR...)
+PAPERLENS_GREEN_LOCAL_POWER_W=65       # puissance du PC si aucun GPU NVIDIA n'est mesurable
 ```
 
 | Fournisseur | `PAPERLENS_LLM_PROVIDER` | Variable de clé | Modèle par défaut |
@@ -570,6 +580,71 @@ Sortie : `data/eval/evaluation_report.md` (tableaux) et `data/eval/evaluation_sc
 
 ---
 
+## 🌱 Green IT : impact environnemental
+
+Chaque appel au LLM est accompagné d'une estimation de son **énergie (Wh)**, de ses **émissions (g CO2e)** et de sa **consommation d'eau (mL)**. Les valeurs apparaissent dans les logs (`Green  : 0.21 Wh · 0.09 gCO2e · 0.87 mL d'eau`), dans l'interface Streamlit sous chaque réponse et dans les traces d'évaluation (`llm_stats.impacts` de `qa_results.json`).
+
+### Comment c'est mesuré
+
+| LLM | Méthode | Ce qui est compté |
+|---|---|---|
+| API (`gemini`, `openai`, `mistral`) | [EcoLogits](https://ecologits.ai) à partir du modèle et des tokens générés | GPU du datacenter, PUE, eau de refroidissement (WUE), mix électrique, fabrication des serveurs. Résultat en fourchette min–max, car la taille des modèles fermés est estimée. |
+| API open source (`groq`, `openrouter` avec Llama 70B/8B) | EcoLogits, modèle ouvert de même taille | idem |
+| Local (`ollama`) | Puissance mesurée × durée de l'appel | GPU mesuré avec NVML (`pip install nvidia-ml-py`) + reste de la machine (`PAPERLENS_GREEN_LOCAL_BASE_POWER_W`), sinon puissance moyenne `PAPERLENS_GREEN_LOCAL_POWER_W`. CO2 et eau avec les facteurs du mix électrique EcoLogits de `PAPERLENS_GREEN_LOCAL_ZONE`. |
+
+Le code est dans `app/infrastructure/green/impacts.py` ; les adaptateurs `api_llm.py` et `ollama_llm.py` ajoutent le résultat à `last_stats["impacts"]`. Si EcoLogits n'est pas installé, la réponse est produite normalement et l'impact est simplement absent.
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `PAPERLENS_GREEN_ENABLED` | `true` | Active la mesure |
+| `PAPERLENS_GREEN_API_ZONE` | *(vide)* | Mix électrique du datacenter de l'API (vide = valeur EcoLogits du fournisseur) |
+| `PAPERLENS_GREEN_ECOLOGITS_MODEL` | *(vide)* | Force la référence EcoLogits, ex. `google/gemini-2.5-flash` |
+| `PAPERLENS_GREEN_LOCAL_ZONE` | `FRA` | Mix électrique de la machine locale |
+| `PAPERLENS_GREEN_LOCAL_POWER_W` | `65` | Puissance moyenne du PC sans mesure GPU |
+| `PAPERLENS_GREEN_LOCAL_BASE_POWER_W` | `25` | Puissance hors GPU quand le GPU est mesuré |
+
+### Analyse : API vs local, taille du contexte et top-k
+
+```bash
+python -m app.application.green_it_report                 # mix FRA et TUN, PC 65 W
+python -m app.application.green_it_report --power-w 90 --zones FRA WOR
+```
+
+Le script relit les traces mesurées de `qa_results.json` (31 appels de `qwen3:8b` en local) et `evaluation_scores.json`, sans relancer de modèle. Sortie : [`data/eval/green_it_report.md`](data/eval/green_it_report.md) et `green_it_report.json`.
+
+**Profil mesuré d'une réponse** : 2 844 tokens de contexte, 115 tokens générés, 21 s en local. La génération prend 81 % du temps : lire un token de contexte coûte environ 115 fois moins que d'en générer un.
+
+**Impact par réponse** (mêmes tokens pour tous, valeur centrale) :
+
+| Modèle | Énergie | CO2 | Eau |
+|---|---|---|---|
+| Local `qwen3:8b`, PC 65 W, mix France | 0,38 Wh | 0,016 g | 1,4 mL |
+| Local `qwen3:8b`, PC 65 W, mix Tunisie | 0,38 Wh | 0,21 g | 1,5 mL |
+| API `gemini-2.5-flash` | 0,21 Wh | 0,09 g | 0,87 mL |
+| API `mistral-small-latest` | 0,04 Wh | 0,0048 g | 0,24 mL |
+| API `gpt-4o-mini` | 0,0087 Wh | 0,0037 g | 0,031 mL |
+
+**Effet du top-k** (retrieval hybride + reranker avec routage, LLM local) :
+
+| top-k | Tokens d'entrée | Recall@k | Durée | Énergie |
+|---|---|---|---|---|
+| 3 | 1 499 | 80 % | 16,4 s | 0,30 Wh |
+| 5 | 2 490 | 85 % | 19,2 s | 0,35 Wh |
+| 10 | 4 968 | 85 % | 28,6 s | 0,52 Wh |
+
+Doubler le contexte ralentit aussi la génération (7,1 → 5,2 tokens/s mesurés entre 5 et 10 chunks), car le cache KV grossit.
+
+### Recommandation
+
+1. **Envoyer 5 chunks au LLM plutôt que 10, avec le reranker** : même Recall (85 %), 50 % de tokens de contexte en moins et **33 % d'énergie en moins par réponse** en local (0,52 → 0,35 Wh, 28,6 → 19,2 s), environ 14 % côté API. Descendre à 3 chunks ne gagne que 15 % de plus et fait perdre 5 points de Recall.
+2. **API ou local dépend de l'électricité** : le PC consomme plus d'énergie que toutes les API (0,38 Wh), mais avec le mix français très bas carbone il émet moins de CO2 que `gemini-2.5-flash`. Avec le mix tunisien, la même réponse locale émet 57 fois plus que `gpt-4o-mini`. Le local se justifie pour la confidentialité et la démo hors ligne ; au quotidien, une API légère dans un datacenter bas carbone est la plus sobre.
+3. **Choisir le plus petit modèle qui tient la qualité** : entre les API, l'énergie par réponse varie d'un facteur 25, bien plus que le gain obtenu sur le top-k. Valider la qualité avec `eval_qa_runner` avant de changer.
+4. **Plafonner les réponses** avec `PAPERLENS_LLM_MAX_TOKENS=512` : les réponses font 115 tokens en moyenne, le plafond ne coupe rien et évite qu'une génération qui s'emballe multiplie la facture.
+
+**Limites** : EcoLogits 0.12 ne compte pas encore les tokens d'entrée (le gain côté API est estimé avec le rapport prefill/decode mesuré en local) ; la puissance du PC est une hypothèse (fourchette 40–100 W dans le rapport) tant que la mesure NVML n'est pas disponible ; la fabrication du PC local n'est pas comptée.
+
+---
+
 ## 📦 Format des données
 
 ### `all_chunks.json`
@@ -616,6 +691,8 @@ Une ligne par requête, avec sous-questions, chunks utilisés, citations, `not_f
 | `ask_cli.py`                     | CLI question/réponse + traces                  |
 | `eval_retrieval_runner.py`       | Évaluation retrieval                           |
 | `eval_qa_runner.py`              | Évaluation QA complet                          |
+| `green/impacts.py`               | Énergie / CO2 / eau par appel LLM (EcoLogits)  |
+| `green_it_report.py`             | Analyse Green IT : API vs local, top-k         |
 
 ---
 

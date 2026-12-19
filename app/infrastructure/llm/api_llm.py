@@ -184,6 +184,7 @@ class ApiLLM(LLMPort):
         elapsed = time.perf_counter() - t0
         answer = _THINK_BLOCK.sub("", self._content(response)).strip()
         self.last_stats = self._collect_stats(response, elapsed)
+        self._attach_impacts(self.last_stats)
 
         if not answer:
             finish = self._finish_reason(response)
@@ -216,6 +217,21 @@ class ApiLLM(LLMPort):
             "gen_s": elapsed,
             "tokens_per_s": gen_tokens / elapsed if elapsed else 0.0,
         }
+
+    def _attach_impacts(self, stats: dict[str, Any]) -> None:
+        """Add the EcoLogits estimate (energy, CO2, water) to the stats."""
+        if not self.settings.green_enabled:
+            return
+        from app.infrastructure.green.impacts import api_impacts
+        stats["impacts"] = api_impacts(
+            provider=self.provider,
+            model=self.model,
+            output_tokens=stats["gen_tokens"],
+            input_tokens=stats["prompt_tokens"],
+            latency_s=stats["total_s"],
+            zone=self.settings.green_api_zone,
+            override=self.settings.green_ecologits_model,
+        )
 
     @staticmethod
     def _content(response: Any) -> str:

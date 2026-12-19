@@ -23,6 +23,7 @@ from app.application.ask_cli import build_use_case  # noqa: E402
 from app.config.settings import settings  # noqa: E402
 from app.domain.exceptions import LLMError  # noqa: E402
 from app.infrastructure.llm.factory import describe_llm  # noqa: E402
+from app.infrastructure.green.impacts import format_impacts  # noqa: E402
 
 SPEC_CHOICES = {
     "Toutes les spécifications": None,
@@ -69,6 +70,11 @@ def render_sub_answer(sa: SubAnswer, index: int, total: int) -> None:
             f"{sa.llm_stats.get('gen_tokens', 0)} tokens générés "
             f"en {sa.llm_stats.get('gen_s', 0):.1f} s"
         )
+        if sa.llm_stats.get("impacts"):
+            st.caption(
+                "Impact estimé : "
+                + format_impacts(sa.llm_stats["impacts"])
+            )
 
     with st.expander(f"Chunks transmis au LLM ({len(sa.chunks)})", expanded=False):
         if not sa.chunks:
