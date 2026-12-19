@@ -71,22 +71,27 @@ class OllamaLLM(LLMPort):
         if num_predict:
             options["num_predict"] = num_predict
 
+        from app.infrastructure.green.impacts import GpuPowerSampler
+
+        sampler = GpuPowerSampler()
         try:
-            response = self._client.chat(
-                model=self.settings.llm_model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_prompt},
-                ],
-                options=options,
-                think=self.settings.llm_think,
-                # Keep the model loaded between questions.
-                keep_alive=getattr(self.settings, "llm_keep_alive", "30m"),
-            )
+            with sampler:
+                response = self._client.chat(
+                    model=self.settings.llm_model,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    options=options,
+                    think=self.settings.llm_think,
+                    # Keep the model loaded between questions.
+                    keep_alive=getattr(self.settings, "llm_keep_alive", "30m"),
+                )
         except Exception as exc:
             raise LLMError(f"Ollama call failed: {exc}") from exc
 
         self.last_stats = self._collect_stats(response)
+        self._attach_impacts(self.last_stats, sampler.energy_wh)
 
         answer = _strip_thinking(self._content(response))
 
@@ -98,6 +103,23 @@ class OllamaLLM(LLMPort):
 
         return answer
 
+    def _attach_impacts(
+        self,
+        stats: dict[str, Any],
+        gpu_energy_wh: float | None,
+    ) -> None:
+        """Add energy / CO2 / water of the call, measured on this machine."""
+        if not self.settings.green_enabled:
+            return
+        from app.infrastructure.green.impacts import local_impacts
+        stats["impacts"] = local_impacts(
+            duration_s=stats["total_s"],
+            zone=self.settings.green_local_zone,
+            power_w=self.settings.green_local_power_w,
+            measured_gpu_wh=gpu_energy_wh,
+            base_power_w=self.settings.green_local_base_power_w,
+        )
+
     @staticmethod
     def _collect_stats(response: Any) -> dict[str, Any]:
         """Extract Ollama's timing statistics from a chat response."""
@@ -105,6 +127,7 @@ class OllamaLLM(LLMPort):
         gen_time = _field(response, "eval_duration") / _NS_PER_SECOND
 
         return {
+            "provider": "ollama",
             "total_s": _field(response, "total_duration") / _NS_PER_SECOND,
             "load_s": _field(response, "load_duration") / _NS_PER_SECOND,
             "prompt_tokens": _field(response, "prompt_eval_count"),

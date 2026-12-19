@@ -657,6 +657,16 @@ class QueryTrace:
                 self.query_id,
             )
 
+        impacts = stats.get("impacts") if stats else None
+        if impacts:
+            from app.infrastructure.green.impacts import format_impacts
+            self.logger.info(
+                "[%s] Green  : %s",
+                self.query_id,
+                format_impacts(impacts),
+                extra=_ctx(query_id=self.query_id, impacts=impacts),
+            )
+
         # GPU placement only makes sense for a local Ollama model.
         if stats and stats.get("provider") not in (None, "ollama"):
             return

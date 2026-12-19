@@ -91,6 +91,24 @@ class Settings(BaseSettings):
     num_ctx: int = Field(default=8384, ge=1)
     llm_think: bool = Field(default=False)
 
+    # --- Green IT (environmental impact of the LLM calls) ---------------
+    # Estimate energy / CO2 / water of every LLM call (EcoLogits for APIs,
+    # measurement for the local model). See app/infrastructure/green.
+    green_enabled: bool = Field(default=True)
+    # Electricity mix of the API datacenter (ISO 3166-1 alpha-3, "WOR"...).
+    # Empty = provider default known by EcoLogits.
+    green_api_zone: str = Field(default="")
+    # Force the EcoLogits reference, e.g. "google/gemini-2.5-flash" or
+    # "huggingface_hub:meta-llama/Meta-Llama-3.1-70B-Instruct".
+    green_ecologits_model: str = Field(default="")
+    # Local model: electricity mix where the machine runs.
+    green_local_zone: str = Field(default="FRA")
+    # Local model without NVIDIA GPU measurement: average power of the
+    # whole machine while generating (W).
+    green_local_power_w: float = Field(default=65.0, gt=0)
+    # Local model with NVML measurement: power of the rest of the machine.
+    green_local_base_power_w: float = Field(default=25.0, ge=0)
+
     # --- Observability -------------------------------------------------
     log_level: str = Field(default="INFO")
 
