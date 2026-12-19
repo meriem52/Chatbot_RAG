@@ -90,6 +90,8 @@ chatbot_rag/
 │   ├── application/
 │   │   ├── answer_question.py            # Use case principal QA
 │   │   ├── ask_cli.py                    # CLI question/réponse
+│   │   ├── agent_cli.py                  # CLI du mode agent (OpenAI Agents SDK)
+│   │   ├── agent/paperlens_agent.py      # Agent + outils de recherche
 │   │   ├── index_chunks_runner.py        # Indexation Qdrant + BM25
 │   │   ├── eval_qa_runner.py             # Évaluation QA
 │   │   ├── eval_retrieval_runner.py      # Évaluation retrieval
@@ -406,6 +408,28 @@ python -m app.application.ask_cli "What is the role of the AMF?" --show-context
 python -m app.application.ask_cli
 ```
 
+#### 5.1 bis Mode agent (OpenAI Agents SDK)
+
+En plus du pipeline fixe (plan → retrieval → réponse), PaperLens propose un **mode agentique** construit avec l'[OpenAI Agents SDK](https://github.com/openai/openai-agents-python). Le LLM décide lui-même quelles recherches lancer, sur quelle spécification et combien de fois, grâce à deux outils :
+
+| Outil | Rôle |
+|---|---|
+| `list_specifications()` | Liste les spécifications indexées |
+| `search_specifications(query, specification?)` | Recherche hybride (BM25 + dense + RRF) avec routage par spécification, renvoie des chunks `[S#]` |
+
+La numérotation `[S#]` est conservée d'un appel d'outil à l'autre, puis les marqueurs sont remplacés par des **sources vérifiées** exactement comme dans le pipeline classique. Le mode agent fonctionne avec tous les fournisseurs de `PAPERLENS_LLM_PROVIDER` (Gemini, Groq, OpenAI, OpenRouter, Mistral, custom, Ollama) via `OpenAIChatCompletionsModel`. Le tracing OpenAI n'est activé qu'avec `PAPERLENS_LLM_PROVIDER=openai`.
+
+```bash
+# Question comparative : l'agent lance une recherche par spécification
+python -m app.application.agent_cli "Compare the AMF in 23.501 and 24.501" --show-searches
+
+# Limiter le nombre de tours LLM (appels d'outils inclus)
+python -m app.application.agent_cli "What is the role of the AMF?" --max-turns 5
+
+# Mode interactif
+python -m app.application.agent_cli
+```
+
 #### 5.2 Pipeline interne (`answer_question.py`)
 
 ```
@@ -614,6 +638,8 @@ Une ligne par requête, avec sous-questions, chunks utilisés, citations, `not_f
 | `citation_formatter.py`          | `[S#]` → sources vérifiées                     |
 | `answer_question.py`             | Use case principal QA                          |
 | `ask_cli.py`                     | CLI question/réponse + traces                  |
+| `agent/paperlens_agent.py`       | Agent OpenAI Agents SDK + outils de recherche  |
+| `agent_cli.py`                   | CLI du mode agent                              |
 | `eval_retrieval_runner.py`       | Évaluation retrieval                           |
 | `eval_qa_runner.py`              | Évaluation QA complet                          |
 
