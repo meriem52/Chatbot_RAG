@@ -18,7 +18,8 @@ section diversity) and the verified citations are reused unchanged.
       ↓
     markers -> verified sources (citation_formatter.apply_citations)
 
-The [S#] numbering is kept in the run context, so a chunk returned by two
+The run context is a SearchSession (services/spec_search.py): the [S#]
+numbering is kept for the whole question, so a chunk returned by two
 different searches keeps the same marker and citations stay valid across
 tool calls.
 
@@ -30,7 +31,7 @@ OpenAI, OpenRouter, Mistral, custom) as well as Ollama, through
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from agents import (
     Agent,
@@ -43,15 +44,10 @@ from agents import (
 )
 from openai import AsyncOpenAI
 
-from app.application.answer_question import (
-    CANDIDATE_POOL,
-    NOT_FOUND,
-    AnswerQuestionUseCase,
-    expand_query,
-)
+from app.application.answer_question import NOT_FOUND, AnswerQuestionUseCase
 from app.application.services.citation_formatter import apply_citations
-from app.application.services.context_builder import build_context
 from app.application.services.retrieved_chunk import RetrievedChunk
+from app.application.services.spec_search import SearchSession
 from app.application.services.specification_routing import (
     SpecificationRouter,
 )
@@ -61,7 +57,6 @@ from app.infrastructure.llm.api_llm import PROVIDERS, _env_value, resolve_model
 
 logger = logging.getLogger("paperlens.application.agent")
 
-TOOL_TOP_K = 6          # chunks returned by one search_specifications call
 DEFAULT_MAX_TURNS = 8   # LLM turns allowed per question (tool calls included)
 OLLAMA_BASE_URL = "http://localhost:11434/v1"
 
@@ -83,32 +78,6 @@ How to work:
 
 
 @dataclass
-class AgentRunContext:
-    """State shared by the tools during one question."""
-
-    use_case: AnswerQuestionUseCase
-    router: SpecificationRouter
-    chunks: list[RetrievedChunk] = field(default_factory=list)
-    searches: list[dict] = field(default_factory=list)
-    _rank_by_id: dict[str, int] = field(default_factory=dict)
-
-    def register(self, items: list[RetrievedChunk]) -> list[RetrievedChunk]:
-        """Give each chunk a stable [S#] rank for the whole run."""
-        out = []
-        for item in items:
-            chunk_id = item.chunk.chunk_id
-            rank = self._rank_by_id.get(chunk_id)
-            if rank is None:
-                rank = len(self.chunks) + 1
-                self._rank_by_id[chunk_id] = rank
-                self.chunks.append(
-                    RetrievedChunk(rank=rank, score=item.score, chunk=item.chunk)
-                )
-            out.append(self.chunks[rank - 1])
-        return out
-
-
-@dataclass
 class AgentAnswer:
     question: str
     raw_answer: str
@@ -124,14 +93,14 @@ class AgentAnswer:
 
 
 @function_tool
-def list_specifications(ctx: RunContextWrapper[AgentRunContext]) -> str:
+def list_specifications(ctx: RunContextWrapper[SearchSession]) -> str:
     """List the 3GPP specifications available in the index."""
-    return ", ".join(ctx.context.router.available()) or "(index is empty)"
+    return ctx.context.list_specifications()
 
 
 @function_tool
 def search_specifications(
-    ctx: RunContextWrapper[AgentRunContext],
+    ctx: RunContextWrapper[SearchSession],
     query: str,
     specification: str | None = None,
 ) -> str:
@@ -142,34 +111,7 @@ def search_specifications(
         specification: Optional specification number, e.g. "23.501".
             Leave empty to search all specifications.
     """
-    run = ctx.context
-
-    try:
-        spec = run.router.resolve(specification)
-    except ValueError as exc:
-        return f"Error: {exc}"
-
-    allowed = run.router.allowed_ids(spec) if spec else None
-    search_text = expand_query(query)
-
-    fused = run.use_case.retriever.retrieve(search_text, top_k=CANDIDATE_POOL)
-    selected, _scanned, _eligible, _quota = run.use_case._select(
-        fused, allowed, spec,
-    )
-    chunks = run.register(selected[:TOOL_TOP_K])
-
-    run.searches.append({
-        "query": query,
-        "search_text": search_text,
-        "specification": spec,
-        "chunk_ids": [item.chunk.chunk_id for item in chunks],
-    })
-    logger.info("search_specifications(%r, %s) -> %d chunks",
-                query, spec or "all", len(chunks))
-
-    if not chunks:
-        return "No chunk found for this search."
-    return build_context(chunks)
+    return ctx.context.search(query, specification)
 
 
 # ----------------------------------------------------------------------
@@ -216,12 +158,12 @@ def build_model(settings: Settings) -> OpenAIChatCompletionsModel:
     return OpenAIChatCompletionsModel(model=model, openai_client=client)
 
 
-def build_agent(settings: Settings) -> Agent[AgentRunContext]:
+def build_agent(settings: Settings) -> Agent[SearchSession]:
     model_settings = ModelSettings(temperature=settings.temperature)
     if settings.llm_max_tokens:
         model_settings.max_tokens = settings.llm_max_tokens
 
-    return Agent[AgentRunContext](
+    return Agent[SearchSession](
         name="PaperLens",
         instructions=INSTRUCTIONS,
         tools=[list_specifications, search_specifications],
@@ -231,7 +173,7 @@ def build_agent(settings: Settings) -> Agent[AgentRunContext]:
 
 
 def run_agent(
-    agent: Agent[AgentRunContext],
+    agent: Agent[SearchSession],
     use_case: AnswerQuestionUseCase,
     router: SpecificationRouter,
     question: str,
@@ -241,7 +183,7 @@ def run_agent(
     if not question:
         raise ValueError("La question est vide.")
 
-    context = AgentRunContext(use_case=use_case, router=router)
+    context = SearchSession(use_case=use_case, router=router)
     result = Runner.run_sync(
         agent, question, context=context, max_turns=max_turns,
     )

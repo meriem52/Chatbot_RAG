@@ -87,11 +87,14 @@ PDF 3GPP
 ```
 chatbot_rag/
 ├── app/
+│   ├── api/server.py                     # API FastAPI pour le frontend React
 │   ├── application/
 │   │   ├── answer_question.py            # Use case principal QA
 │   │   ├── ask_cli.py                    # CLI question/réponse
 │   │   ├── agent_cli.py                  # CLI du mode agent (OpenAI Agents SDK)
 │   │   ├── agent/paperlens_agent.py      # Agent + outils de recherche
+│   │   ├── react/react_agent.py          # Agent ReAct (Thought/Action/Observation)
+│   │   ├── react_cli.py                  # CLI du mode ReAct
 │   │   ├── index_chunks_runner.py        # Indexation Qdrant + BM25
 │   │   ├── eval_qa_runner.py             # Évaluation QA
 │   │   ├── eval_retrieval_runner.py      # Évaluation retrieval
@@ -430,6 +433,36 @@ python -m app.application.agent_cli "What is the role of the AMF?" --max-turns 5
 python -m app.application.agent_cli
 ```
 
+#### 5.1 ter Mode ReAct (Thought → Action → Observation)
+
+Agent [ReAct](https://arxiv.org/abs/2210.03629) écrit à la main sur `LLMPort.generate()` : il marche avec tous les fournisseurs, sans appel de fonctions natif. À chaque tour, le modèle écrit une ligne `Thought:` puis une ligne `Action:` (`list_specifications[]`, `search_specifications[{"query": ..., "specification": ...}]` ou `finish[...]`), et l'application ajoute l'`Observation:`. Chaque étape est gardée dans une trace visible. Les outils sont les mêmes que ceux du mode agent (`services/spec_search.py`), donc les citations `[S#]` restent vérifiées.
+
+```bash
+python -m app.application.react_cli "Compare the AMF in 23.501 and 24.501"
+python -m app.application.react_cli "What is the role of the AMF?" --show-observations --max-steps 4
+```
+
+#### 5.1 quater Interface web React + API FastAPI
+
+Une interface React (Vite) affiche le chat, les sources vérifiées et la trace du raisonnement (étapes ReAct, recherches de l'agent ou sous-questions du pipeline). On choisit le mode dans l'interface : **ReAct**, **Agent SDK** ou **Pipeline**.
+
+```bash
+# 1. API (depuis la racine du projet)
+uvicorn app.api.server:app --reload --port 8000
+
+# 2. Frontend en développement (proxy /api -> :8000)
+cd frontend && npm install && npm run dev      # http://localhost:5173
+
+# Ou bien : build du frontend, servi directement par l'API sur http://localhost:8000
+cd frontend && npm run build
+```
+
+| Endpoint | Rôle |
+|---|---|
+| `GET /api/health` | Statut et modèle utilisé |
+| `GET /api/specifications` | Spécifications indexées |
+| `POST /api/ask` | `{question, mode: "react" \| "agent" \| "pipeline", specification?}` → `final_answer`, `sources`, `trace` |
+
 #### 5.2 Pipeline interne (`answer_question.py`)
 
 ```
@@ -640,6 +673,11 @@ Une ligne par requête, avec sous-questions, chunks utilisés, citations, `not_f
 | `ask_cli.py`                     | CLI question/réponse + traces                  |
 | `agent/paperlens_agent.py`       | Agent OpenAI Agents SDK + outils de recherche  |
 | `agent_cli.py`                   | CLI du mode agent                              |
+| `spec_search.py`                 | Recherche partagée par les modes agentiques    |
+| `react/react_agent.py`           | Agent ReAct (Thought → Action → Observation)   |
+| `react_cli.py`                   | CLI du mode ReAct                              |
+| `api/server.py`                  | API FastAPI (pipeline, agent, ReAct)           |
+| `frontend/`                      | Interface React (Vite)                         |
 | `eval_retrieval_runner.py`       | Évaluation retrieval                           |
 | `eval_qa_runner.py`              | Évaluation QA complet                          |
 
